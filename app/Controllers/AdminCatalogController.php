@@ -12,7 +12,7 @@ use Throwable;
 
 final class AdminCatalogController extends Controller
 {
-    private const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5MB
+    private const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
     private const ALLOWED_EXTENSIONS = [
         'jpg'  => 'image/jpeg',
         'jpeg' => 'image/jpeg',
@@ -20,21 +20,79 @@ final class AdminCatalogController extends Controller
         'webp' => 'image/webp',
     ];
 
-    private function uploadDir(): string
+    private function ensureSessionStarted(): void
     {
-        // Chỉnh lại đường dẫn nếu thư mục public của nhóm nằm ở vị trí khác
-        return dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'products';
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            @session_start();
+        }
     }
 
-    /**
-     * Lưu file ảnh tải lên an toàn và trả về tên file (ví dụ: prod_6749a...jpg).
-     */
-    private function handleProductImageUpload(?array $file, bool $required = false): ?string
+    private function requirePost(): void
+    {
+        $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+        if ($method !== 'POST') {
+            http_response_code(405);
+            throw new InvalidArgumentException('Phương thức yêu cầu không hợp lệ (chỉ chấp nhận POST).');
+        }
+    }
+
+    private function requireAdmin(): void
+    {
+        $this->ensureSessionStarted();
+
+        $user = $_SESSION['user'] ?? $_SESSION['auth_user'] ?? null;
+        $role = is_array($user)
+            ? ($user['role'] ?? $user['vai_tro'] ?? '')
+            : ($_SESSION['role'] ?? $_SESSION['vai_tro'] ?? '');
+
+        $roleNormalized = strtolower(trim((string) $role));
+        $isAdmin = in_array($roleNormalized, ['admin', 'quan_tri', 'quantri', '1'], true)
+            || !empty($_SESSION['is_admin']);
+
+        if (!$isAdmin) {
+            http_response_code(403);
+            throw new RuntimeException('Bạn không có quyền quản trị để thực hiện thao tác này.');
+        }
+    }
+
+    private function requireCsrfToken(): void
+    {
+        $this->ensureSessionStarted();
+
+        $token = (string) ($_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+        $expected = (string) ($_SESSION['csrf_token'] ?? '');
+
+        if ($expected === '' || $token === '' || !hash_equals($expected, $token)) {
+            http_response_code(419);
+            throw new InvalidArgumentException('Phiên làm việc hoặc mã CSRF không hợp lệ.');
+        }
+    }
+
+    private function baseUrl(): string
+    {
+        $scriptName = str_replace('\\', '/', (string) ($_SERVER['SCRIPT_NAME'] ?? '/index.php'));
+        $dir = rtrim(dirname($scriptName), '/');
+        return ($dir === '' || $dir === '.') ? '' : $dir;
+    }
+
+    private function redirectTo(string $path): void
+    {
+        $cleanPath = '/' . ltrim($path, '/');
+        header('Location: ' . $this->baseUrl() . $cleanPath);
+        exit;
+    }
+
+    private function productUploadDir(): string
+    {
+        return dirname(__DIR__, 2)
+            . DIRECTORY_SEPARATOR . 'public'
+            . DIRECTORY_SEPARATOR . 'uploads'
+            . DIRECTORY_SEPARATOR . 'products';
+    }
+
+    private function handleProductImageUpload(?array $file): ?string
     {
         if ($file === null || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
-            if ($required) {
-                throw new InvalidArgumentException('Vui lòng chọn ảnh sản phẩm.');
-            }
             return null;
         }
 
@@ -75,7 +133,7 @@ final class AdminCatalogController extends Controller
             throw new InvalidArgumentException('Định dạng MIME của ảnh không được phép.');
         }
 
-        $uploadDir = $this->uploadDir();
+        $uploadDir = $this->productUploadDir();
         if (!is_dir($uploadDir) && !mkdir($uploadDir, 0775, true) && !is_dir($uploadDir)) {
             throw new RuntimeException('Không thể tạo thư mục lưu ảnh sản phẩm.');
         }
@@ -87,24 +145,25 @@ final class AdminCatalogController extends Controller
             throw new RuntimeException('Không thể lưu file ảnh lên máy chủ.');
         }
 
-        return $fileName;
+        return 'uploads/products/' . $fileName;
     }
 
-    /**
-     * Xóa file ảnh của sản phẩm khỏi thư mục upload nếu tồn tại và nằm đúng trong thư mục đích.
-     */
-    private function deleteProductImageFile(?string $fileName): void
+    private function deleteProductImageIfUnused(?string $imagePath, ProductModel $productModel, ?int $excludeProductId = null): void
     {
-        if ($fileName === null) {
+        if ($imagePath === null || trim($imagePath) === '') {
             return;
         }
 
-        $cleanName = basename(trim($fileName));
+        if ($productModel->countProductsUsingImage($imagePath, $excludeProductId) > 0) {
+            return;
+        }
+
+        $cleanName = basename(trim($imagePath));
         if ($cleanName === '' || $cleanName === '.' || $cleanName === '..') {
             return;
         }
 
-        $baseDir = realpath($this->uploadDir());
+        $baseDir = realpath($this->productUploadDir());
         if ($baseDir === false) {
             return;
         }
@@ -114,80 +173,90 @@ final class AdminCatalogController extends Controller
             return;
         }
 
-        // Đảm bảo file nằm gọn bên trong thư mục uploads/products
         $normalizedBase = rtrim($baseDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
         if (str_starts_with($fullPath, $normalizedBase) && is_file($fullPath)) {
             @unlink($fullPath);
         }
     }
 
-    /**
-     * Tính năng 1: Thêm Product (kèm xử lý file ảnh).
-     */
     public function storeProduct(): void
     {
-        $uploadedFileName = null;
+        $this->ensureSessionStarted();
+        $uploadedRelPath = null;
+        $productModel = new ProductModel();
 
         try {
-            $imageFile = $_FILES['hinh_anh'] ?? $_FILES['image'] ?? null;
-            $uploadedFileName = $this->handleProductImageUpload($imageFile, required: false);
+            $this->requirePost();
+            $this->requireAdmin();
+            $this->requireCsrfToken();
 
-            $productModel = new ProductModel();
+            $imageFile = $_FILES['hinh_anh'] ?? $_FILES['image'] ?? null;
+            $uploadedRelPath = $this->handleProductImageUpload($imageFile);
+
             $newId = $productModel->create([
+                'ma_san_pham'  => $_POST['ma_san_pham'] ?? $_POST['sku'] ?? '',
                 'ten_san_pham' => $_POST['ten_san_pham'] ?? $_POST['name'] ?? '',
                 'gia_san_pham' => $_POST['gia_san_pham'] ?? $_POST['price'] ?? 0,
                 'id_danh_muc'  => $_POST['id_danh_muc'] ?? $_POST['category_id'] ?? 0,
-                'so_luong'     => $_POST['so_luong'] ?? $_POST['quantity'] ?? 0,
                 'mo_ta'        => $_POST['mo_ta'] ?? $_POST['description'] ?? '',
-                'hinh_anh'     => $uploadedFileName,
+                'hinh_anh'     => $uploadedRelPath,
             ]);
 
             $_SESSION['flash_success'] = "Thêm sản phẩm #{$newId} thành công.";
-            header('Location: index.php?controller=product&action=index');
-            exit;
+            $this->redirectTo('/admin/products');
         } catch (Throwable $e) {
-            // Nếu lưu DB lỗi mà ảnh đã upload lên thì xóa file rác để tránh mồ côi
-            $this->deleteProductImageFile($uploadedFileName);
+            if ($uploadedRelPath !== null) {
+                $this->deleteProductImageIfUnused($uploadedRelPath, $productModel);
+            }
 
             $_SESSION['flash_error'] = $e->getMessage();
-            header('Location: index.php?controller=product&action=create');
-            exit;
+            $this->redirectTo('/admin/products/create');
         }
     }
 
-    /**
-     * Tính năng 2: Xóa Product (xóa bản ghi DB + xóa file ảnh).
-     */
     public function deleteProduct(): void
     {
+        $this->ensureSessionStarted();
+
         try {
-            $rawId = $_POST['id'] ?? $_POST['id_san_pham'] ?? $_GET['id'] ?? null;
+            $this->requirePost();
+            $this->requireAdmin();
+            $this->requireCsrfToken();
+
+            $rawId = $_POST['id'] ?? $_POST['id_san_pham'] ?? null;
             if (filter_var($rawId, FILTER_VALIDATE_INT) === false || (int) $rawId <= 0) {
                 throw new InvalidArgumentException('ID sản phẩm không hợp lệ.');
             }
 
+            $productId = (int) $rawId;
             $productModel = new ProductModel();
-            $deletedProduct = $productModel->deleteById((int) $rawId);
+            $deletedProduct = $productModel->deleteById($productId);
 
-            $imageName = $deletedProduct['hinh_anh'] ?? $deletedProduct['image'] ?? null;
-            $this->deleteProductImageFile(is_string($imageName) ? $imageName : null);
+            $imagePath = $deletedProduct['hinh_anh'] ?? $deletedProduct['image'] ?? null;
+            $this->deleteProductImageIfUnused(
+                is_string($imagePath) ? $imagePath : null,
+                $productModel,
+                $productId
+            );
 
-            $_SESSION['flash_success'] = 'Đã xóa sản phẩm và tệp ảnh liên quan.';
+            $_SESSION['flash_success'] = 'Đã xóa sản phẩm thành công.';
         } catch (Throwable $e) {
             $_SESSION['flash_error'] = $e->getMessage();
         }
 
-        header('Location: index.php?controller=product&action=index');
-        exit;
+        $this->redirectTo('/admin/products');
     }
 
-    /**
-     * Tính năng 3: Xóa Category.
-     */
     public function deleteCategory(): void
     {
+        $this->ensureSessionStarted();
+
         try {
-            $rawId = $_POST['id'] ?? $_POST['id_danh_muc'] ?? $_GET['id'] ?? null;
+            $this->requirePost();
+            $this->requireAdmin();
+            $this->requireCsrfToken();
+
+            $rawId = $_POST['id'] ?? $_POST['id_danh_muc'] ?? null;
             if (filter_var($rawId, FILTER_VALIDATE_INT) === false || (int) $rawId <= 0) {
                 throw new InvalidArgumentException('ID danh mục không hợp lệ.');
             }
@@ -200,7 +269,6 @@ final class AdminCatalogController extends Controller
             $_SESSION['flash_error'] = $e->getMessage();
         }
 
-        header('Location: index.php?controller=category&action=index');
-        exit;
+        $this->redirectTo('/admin/categories');
     }
 }
