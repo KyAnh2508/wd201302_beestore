@@ -11,11 +11,17 @@ mysql -u root -p < database/schema.sql
 php -S localhost:8000 -t public public/index.php
 ```
 
-Mở http://localhost:8000 để xem giao diện Bee Store. Admin tại http://localhost:8000/#/admin/products.
+Mở http://localhost:8000 để xem Bee Store. Dùng `/register` để đăng ký, `/login` để đăng nhập và nút **Đăng xuất** trên trang tài khoản. Danh mục `/products` và trang chi tiết `/product?id=1` đọc sản phẩm từ MySQL.
+
+Trang `/admin` hiển thị danh sách sản phẩm, gồm cả sản phẩm ẩn. Để cấp quyền cho tài khoản quản trị đã đăng ký, người quản lý database có thể chạy câu lệnh sau với đúng email của tài khoản:
+
+```sql
+UPDATE nguoi_dung SET vai_tro = 'admin' WHERE email = 'admin@example.com';
+```
 
 Giao diện gồm cửa hàng, sản phẩm, giỏ hàng, đơn hàng và admin. Size/màu được sửa trực tiếp trong form sản phẩm; không quản lý tồn kho hoặc đơn vị vận chuyển, không tính phí ship. Đơn hàng đi qua Chờ xác nhận → Đã xác nhận → Đang xử lý → Hoàn thành (hoặc Đã hủy).
 
-Đây là giao diện thử: dữ liệu lưu trong localStorage của trình duyệt, chưa nối các thao tác admin với PDO và chưa có xác thực/phân quyền máy chủ. Trang chủ không cần DB để hiển thị. Kiểm tra DB riêng:
+Các màn hình dùng đường dẫn `#/` là bản demo lưu dữ liệu trong localStorage. Đăng nhập PHP, danh mục MySQL và trang quản trị PHP dùng các đường dẫn phía trên. Trang chủ không cần DB để hiển thị. Kiểm tra DB riêng:
 
 ```sh
 php scripts/check-db.php
