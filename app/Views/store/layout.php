@@ -46,6 +46,9 @@ $image = static function (?string $path) use ($url): ?string {
     </div>
 </header>
 <main class="wrap store-main">
+    <?php if (isset($adminRoute)): ?>
+        <?php require __DIR__ . '/admin-menu.php'; ?>
+    <?php endif; ?>
     <?php require __DIR__ . '/' . $page . '.php'; ?>
 </main>
 </body>

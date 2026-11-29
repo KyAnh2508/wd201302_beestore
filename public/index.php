@@ -42,6 +42,10 @@ try {
             (new App\Controllers\AuthController())->handle($route, $base);
             break;
         case 'admin':
+        case 'admin/categories':
+        case 'admin/users':
+            (new App\Controllers\AdminController())->handle($route, $base);
+            break;
         case 'products':
         case 'product':
             (new App\Controllers\CatalogController())->handle($route, $base);

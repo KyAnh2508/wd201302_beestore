@@ -11,14 +11,20 @@ final class CategoryModel extends BaseModel
     protected string $primaryKey = 'id_danh_muc';
     protected array $fillable = ['ten_danh_muc', 'mo_ta', 'trang_thai'];
 
-    public function getAll(bool $visibleOnly = true): array
+    public function getAll(bool $visibleOnly = true, string $keyword = ''): array
     {
-        $sql = 'SELECT * FROM danh_muc';
+        $sql = 'SELECT * FROM danh_muc WHERE 1=1';
+        $params = [];
         if ($visibleOnly) {
-            $sql .= " WHERE trang_thai = 'hien'";
+            $sql .= " AND trang_thai = 'hien'";
         }
-
-        return $this->db()->query($sql . ' ORDER BY ten_danh_muc ASC, id_danh_muc ASC')->fetchAll();
+        if ($keyword !== '') {
+            $sql .= " AND ten_danh_muc LIKE :keyword ESCAPE '!'";
+            $params['keyword'] = '%' . strtr($keyword, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+        }
+        $statement = $this->db()->prepare($sql . ' ORDER BY ten_danh_muc ASC, id_danh_muc ASC');
+        $statement->execute($params);
+        return $statement->fetchAll();
     }
 
     public function create(array $data): string

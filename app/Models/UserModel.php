@@ -11,6 +11,20 @@ final class UserModel
     private const MAX_NAME_LENGTH = 100;
     private const MAX_ADDRESS_LENGTH = 255;
 
+    public static function listForAdmin(string $keyword): array
+    {
+        $sql = 'SELECT id_nguoi_dung, ho_ten, email, sdt, vai_tro, trang_thai FROM nguoi_dung';
+        $params = [];
+        if ($keyword !== '') {
+            $sql .= " WHERE ho_ten LIKE ? ESCAPE '!' OR email LIKE ? ESCAPE '!'";
+            $pattern = '%' . strtr($keyword, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+            $params = [$pattern, $pattern];
+        }
+        $query = Database::connection()->prepare($sql . ' ORDER BY id_nguoi_dung DESC');
+        $query->execute($params);
+        return $query->fetchAll();
+    }
+
     public static function byEmail(string $email): ?array
     {
         $query = Database::connection()->prepare(
