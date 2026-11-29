@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Core\Controller;
+use App\Core\Session;
 use App\Models\CategoryModel;
 use App\Models\ProductModel;
 use InvalidArgumentException;
@@ -20,52 +21,40 @@ final class AdminCatalogController extends Controller
         'webp' => 'image/webp',
     ];
 
-    private function ensureSessionStarted(): void
+    private function guardAdminAction(): void
     {
         if (session_status() !== PHP_SESSION_ACTIVE) {
             @session_start();
         }
-    }
 
-    private function requirePost(): void
-    {
         $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
         if ($method !== 'POST') {
             http_response_code(405);
             throw new InvalidArgumentException('Phương thức yêu cầu không hợp lệ (chỉ chấp nhận POST).');
         }
-    }
 
-    private function requireAdmin(): void
-    {
-        $this->ensureSessionStarted();
-
-        $user = $_SESSION['user'] ?? $_SESSION['auth_user'] ?? null;
-        $role = is_array($user)
-            ? ($user['role'] ?? $user['vai_tro'] ?? '')
-            : ($_SESSION['role'] ?? $_SESSION['vai_tro'] ?? '');
-
-        $roleNormalized = strtolower(trim((string) $role));
-        $isAdmin = in_array($roleNormalized, ['admin', 'quan_tri', 'quantri', '1'], true)
-            || !empty($_SESSION['is_admin']);
-
-        if (!$isAdmin) {
+        $user = Session::user();
+        if ($user === null || !$this->isAdminUser($user)) {
             http_response_code(403);
             throw new RuntimeException('Bạn không có quyền quản trị để thực hiện thao tác này.');
         }
-    }
 
-    private function requireCsrfToken(): void
-    {
-        $this->ensureSessionStarted();
-
-        $token = (string) ($_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
-        $expected = (string) ($_SESSION['csrf_token'] ?? '');
-
-        if ($expected === '' || $token === '' || !hash_equals($expected, $token)) {
+        $token = $_POST['csrf'] ?? $_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+        if (!Session::validToken($token)) {
             http_response_code(419);
             throw new InvalidArgumentException('Phiên làm việc hoặc mã CSRF không hợp lệ.');
         }
+    }
+
+    private function isAdminUser(array $user): bool
+    {
+        if (isset($user['trang_thai']) && $user['trang_thai'] !== 'hoat_dong') {
+            return false;
+        }
+
+        $role = strtolower(trim((string) ($user['vai_tro'] ?? $user['role'] ?? $user['quyen'] ?? '')));
+        return in_array($role, ['admin', 'quan_tri', 'quantri', '1'], true)
+            || !empty($user['is_admin']);
     }
 
     private function baseUrl(): string
@@ -75,10 +64,10 @@ final class AdminCatalogController extends Controller
         return ($dir === '' || $dir === '.') ? '' : $dir;
     }
 
-    private function redirectTo(string $path): void
+    private function redirectRoute(string $route): void
     {
-        $cleanPath = '/' . ltrim($path, '/');
-        header('Location: ' . $this->baseUrl() . $cleanPath);
+        $cleanRoute = ltrim($route, '/');
+        header('Location: ' . $this->baseUrl() . '/index.php?route=' . $cleanRoute);
         exit;
     }
 
@@ -90,6 +79,9 @@ final class AdminCatalogController extends Controller
             . DIRECTORY_SEPARATOR . 'products';
     }
 
+    /**
+     * Lưu file vào public/uploads/products và trả về đường dẫn 'uploads/products/<ten_file>'.
+     */
     private function handleProductImageUpload(?array $file): ?string
     {
         if ($file === null || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
@@ -148,6 +140,9 @@ final class AdminCatalogController extends Controller
         return 'uploads/products/' . $fileName;
     }
 
+    /**
+     * Chỉ xóa file ảnh sau khi bản ghi DB đã xóa thành công và không còn sản phẩm nào khác dùng ảnh này.
+     */
     private function deleteProductImageIfUnused(?string $imagePath, ProductModel $productModel, ?int $excludeProductId = null): void
     {
         if ($imagePath === null || trim($imagePath) === '') {
@@ -181,14 +176,11 @@ final class AdminCatalogController extends Controller
 
     public function storeProduct(): void
     {
-        $this->ensureSessionStarted();
         $uploadedRelPath = null;
         $productModel = new ProductModel();
 
         try {
-            $this->requirePost();
-            $this->requireAdmin();
-            $this->requireCsrfToken();
+            $this->guardAdminAction();
 
             $imageFile = $_FILES['hinh_anh'] ?? $_FILES['image'] ?? null;
             $uploadedRelPath = $this->handleProductImageUpload($imageFile);
@@ -202,26 +194,30 @@ final class AdminCatalogController extends Controller
                 'hinh_anh'     => $uploadedRelPath,
             ]);
 
+            unset($_SESSION['old_product_input']);
             $_SESSION['flash_success'] = "Thêm sản phẩm #{$newId} thành công.";
-            $this->redirectTo('/admin/products');
+            $this->redirectRoute('admin/products');
         } catch (Throwable $e) {
             if ($uploadedRelPath !== null) {
                 $this->deleteProductImageIfUnused($uploadedRelPath, $productModel);
             }
 
+            $_SESSION['old_product_input'] = [
+                'ma_san_pham'  => (string) ($_POST['ma_san_pham'] ?? $_POST['sku'] ?? ''),
+                'ten_san_pham' => (string) ($_POST['ten_san_pham'] ?? $_POST['name'] ?? ''),
+                'gia_san_pham' => (string) ($_POST['gia_san_pham'] ?? $_POST['price'] ?? ''),
+                'id_danh_muc'  => (string) ($_POST['id_danh_muc'] ?? $_POST['category_id'] ?? ''),
+                'mo_ta'        => (string) ($_POST['mo_ta'] ?? $_POST['description'] ?? ''),
+            ];
             $_SESSION['flash_error'] = $e->getMessage();
-            $this->redirectTo('/admin/products/create');
+            $this->redirectRoute('admin/products/create');
         }
     }
 
     public function deleteProduct(): void
     {
-        $this->ensureSessionStarted();
-
         try {
-            $this->requirePost();
-            $this->requireAdmin();
-            $this->requireCsrfToken();
+            $this->guardAdminAction();
 
             $rawId = $_POST['id'] ?? $_POST['id_san_pham'] ?? null;
             if (filter_var($rawId, FILTER_VALIDATE_INT) === false || (int) $rawId <= 0) {
@@ -230,6 +226,7 @@ final class AdminCatalogController extends Controller
 
             $productId = (int) $rawId;
             $productModel = new ProductModel();
+            // Chỉ xóa file ảnh nếu deleteById() thành công (đã commit xóa bản ghi DB)
             $deletedProduct = $productModel->deleteById($productId);
 
             $imagePath = $deletedProduct['hinh_anh'] ?? $deletedProduct['image'] ?? null;
@@ -244,17 +241,13 @@ final class AdminCatalogController extends Controller
             $_SESSION['flash_error'] = $e->getMessage();
         }
 
-        $this->redirectTo('/admin/products');
+        $this->redirectRoute('admin/products');
     }
 
     public function deleteCategory(): void
     {
-        $this->ensureSessionStarted();
-
         try {
-            $this->requirePost();
-            $this->requireAdmin();
-            $this->requireCsrfToken();
+            $this->guardAdminAction();
 
             $rawId = $_POST['id'] ?? $_POST['id_danh_muc'] ?? null;
             if (filter_var($rawId, FILTER_VALIDATE_INT) === false || (int) $rawId <= 0) {
@@ -269,6 +262,6 @@ final class AdminCatalogController extends Controller
             $_SESSION['flash_error'] = $e->getMessage();
         }
 
-        $this->redirectTo('/admin/categories');
+        $this->redirectRoute('admin/categories');
     }
 }

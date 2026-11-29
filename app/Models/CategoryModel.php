@@ -9,6 +9,14 @@ use Throwable;
 
 final class CategoryModel extends Model
 {
+    public function getAll(): array
+    {
+        $stmt = $this->db()->query('SELECT * FROM danh_muc ORDER BY id_danh_muc DESC');
+        $rows = $stmt->fetchAll();
+
+        return is_array($rows) ? $rows : [];
+    }
+
     public function findById(int $id): ?array
     {
         if ($id <= 0) {
@@ -39,8 +47,7 @@ final class CategoryModel extends Model
             throw new InvalidArgumentException('ID danh mục không hợp lệ.');
         }
 
-        $category = $this->findById($id);
-        if ($category === null) {
+        if ($this->findById($id) === null) {
             throw new InvalidArgumentException('Danh mục không tồn tại.');
         }
 

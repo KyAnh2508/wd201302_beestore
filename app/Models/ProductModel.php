@@ -5,10 +5,19 @@ namespace App\Models;
 
 use App\Core\Model;
 use InvalidArgumentException;
+use PDOException;
 use Throwable;
 
 final class ProductModel extends Model
 {
+    public function getAll(): array
+    {
+        $stmt = $this->db()->query('SELECT * FROM san_pham ORDER BY id_san_pham DESC');
+        $rows = $stmt->fetchAll();
+
+        return is_array($rows) ? $rows : [];
+    }
+
     public function findById(int $id): ?array
     {
         if ($id <= 0) {
@@ -20,6 +29,28 @@ final class ProductModel extends Model
         $row = $stmt->fetch();
 
         return is_array($row) ? $row : null;
+    }
+
+    public function findVisibleById(int $id): ?array
+    {
+        return $this->findById($id);
+    }
+
+    public function isSkuExists(string $sku, ?int $excludeProductId = null): bool
+    {
+        $sql = 'SELECT COUNT(*) AS total FROM san_pham WHERE UPPER(ma_san_pham) = UPPER(:sku)';
+        $params = ['sku' => trim($sku)];
+
+        if ($excludeProductId !== null && $excludeProductId > 0) {
+            $sql .= ' AND id_san_pham <> :exclude_id';
+            $params['exclude_id'] = $excludeProductId;
+        }
+
+        $stmt = $this->db()->prepare($sql);
+        $stmt->execute($params);
+        $row = $stmt->fetch();
+
+        return (int) ($row['total'] ?? 0) > 0;
     }
 
     public function isReferencedInOrders(int $productId): bool
@@ -63,16 +94,9 @@ final class ProductModel extends Model
         return (int) ($row['total'] ?? 0);
     }
 
-    private function generateSku(): string
-    {
-        return 'SP' . date('ymdHis') . strtoupper(bin2hex(random_bytes(2)));
-    }
-
     public function create(array $data): int
     {
-        $skuRaw = trim((string) ($data['ma_san_pham'] ?? $data['sku'] ?? ''));
-        $sku = $skuRaw !== '' ? strtoupper($skuRaw) : $this->generateSku();
-
+        $sku = strtoupper(trim((string) ($data['ma_san_pham'] ?? $data['sku'] ?? '')));
         $name = trim((string) ($data['ten_san_pham'] ?? $data['name'] ?? ''));
         $price = $data['gia_san_pham'] ?? $data['price'] ?? null;
         $categoryId = $data['id_danh_muc'] ?? $data['category_id'] ?? null;
@@ -81,8 +105,14 @@ final class ProductModel extends Model
             : null;
         $description = trim((string) ($data['mo_ta'] ?? $data['description'] ?? ''));
 
-        if (!preg_match('/^[A-Za-z0-9_-]{2,50}$/', $sku)) {
-            throw new InvalidArgumentException('Mã sản phẩm chỉ gồm chữ, số, gạch ngang hoặc gạch dưới (2-50 ký tự).');
+        if ($sku === '' || !preg_match('/^[A-Za-z0-9_-]{2,50}$/', $sku)) {
+            throw new InvalidArgumentException(
+                'Mã sản phẩm bắt buộc và chỉ gồm chữ, số, gạch ngang hoặc gạch dưới (2-50 ký tự).'
+            );
+        }
+
+        if ($this->isSkuExists($sku)) {
+            throw new InvalidArgumentException("Mã sản phẩm '{$sku}' đã tồn tại, vui lòng nhập mã khác.");
         }
 
         if ($name === '') {
@@ -97,24 +127,86 @@ final class ProductModel extends Model
             throw new InvalidArgumentException('Danh mục sản phẩm không hợp lệ.');
         }
 
-        $stmt = $this->db()->prepare(
-            'INSERT INTO san_pham (
-                ma_san_pham, ten_san_pham, gia_san_pham, id_danh_muc, hinh_anh, mo_ta
-            ) VALUES (
-                :ma_san_pham, :ten_san_pham, :gia_san_pham, :id_danh_muc, :hinh_anh, :mo_ta
-            )'
-        );
+        try {
+            $stmt = $this->db()->prepare(
+                'INSERT INTO san_pham (
+                    ma_san_pham, ten_san_pham, gia_san_pham, id_danh_muc, hinh_anh, mo_ta
+                ) VALUES (
+                    :ma_san_pham, :ten_san_pham, :gia_san_pham, :id_danh_muc, :hinh_anh, :mo_ta
+                )'
+            );
 
-        $stmt->execute([
-            'ma_san_pham'  => $sku,
+            $stmt->execute([
+                'ma_san_pham'  => $sku,
+                'ten_san_pham' => $name,
+                'gia_san_pham' => round((float) $price, 2),
+                'id_danh_muc'  => (int) $categoryId,
+                'hinh_anh'     => $image,
+                'mo_ta'        => $description,
+            ]);
+
+            return (int) $this->db()->lastInsertId();
+        } catch (PDOException $e) {
+            $driverCode = (int) ($e->errorInfo[1] ?? 0);
+            if ($e->getCode() === '23000' || $driverCode === 1062) {
+                throw new InvalidArgumentException("Mã sản phẩm '{$sku}' đã tồn tại, vui lòng nhập mã khác.");
+            }
+            throw $e;
+        }
+    }
+
+    public function update(int $id, array $data): bool
+    {
+        if ($id <= 0 || $this->findById($id) === null) {
+            throw new InvalidArgumentException('Sản phẩm không tồn tại.');
+        }
+
+        $name = trim((string) ($data['ten_san_pham'] ?? $data['name'] ?? ''));
+        $price = $data['gia_san_pham'] ?? $data['price'] ?? null;
+        $categoryId = $data['id_danh_muc'] ?? $data['category_id'] ?? null;
+        $description = trim((string) ($data['mo_ta'] ?? $data['description'] ?? ''));
+
+        if ($name === '') {
+            throw new InvalidArgumentException('Vui lòng nhập tên sản phẩm.');
+        }
+        if (!is_numeric($price) || (float) $price <= 0) {
+            throw new InvalidArgumentException('Giá sản phẩm phải lớn hơn 0.');
+        }
+        if (filter_var($categoryId, FILTER_VALIDATE_INT) === false || (int) $categoryId <= 0) {
+            throw new InvalidArgumentException('Danh mục sản phẩm không hợp lệ.');
+        }
+
+        $sql = 'UPDATE san_pham
+                SET ten_san_pham = :ten_san_pham,
+                    gia_san_pham = :gia_san_pham,
+                    id_danh_muc = :id_danh_muc,
+                    mo_ta = :mo_ta';
+        $params = [
+            'id'           => $id,
             'ten_san_pham' => $name,
             'gia_san_pham' => round((float) $price, 2),
             'id_danh_muc'  => (int) $categoryId,
-            'hinh_anh'     => $image,
             'mo_ta'        => $description,
-        ]);
+        ];
 
-        return (int) $this->db()->lastInsertId();
+        if (array_key_exists('ma_san_pham', $data) && trim((string) $data['ma_san_pham']) !== '') {
+            $sku = strtoupper(trim((string) $data['ma_san_pham']));
+            if ($this->isSkuExists($sku, $id)) {
+                throw new InvalidArgumentException("Mã sản phẩm '{$sku}' đã tồn tại ở sản phẩm khác.");
+            }
+            $sql .= ', ma_san_pham = :ma_san_pham';
+            $params['ma_san_pham'] = $sku;
+        }
+
+        if (array_key_exists('hinh_anh', $data) && trim((string) $data['hinh_anh']) !== '') {
+            $sql .= ', hinh_anh = :hinh_anh';
+            $params['hinh_anh'] = trim((string) $data['hinh_anh']);
+        }
+
+        $sql .= ' WHERE id_san_pham = :id LIMIT 1';
+
+        $stmt = $this->db()->prepare($sql);
+        return $stmt->execute($params);
     }
 
     public function deleteById(int $id): array
