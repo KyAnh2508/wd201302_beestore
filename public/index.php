@@ -35,6 +35,21 @@ try {
         case 'home':
             (new App\Controllers\HomeController())->index();
             break;
+        case 'login':
+        case 'register':
+        case 'logout':
+        case 'account':
+            (new App\Controllers\AuthController())->handle($route, $base);
+            break;
+        case 'admin':
+        case 'admin/categories':
+        case 'admin/users':
+            (new App\Controllers\AdminController())->handle($route, $base);
+            break;
+        case 'products':
+        case 'product':
+            (new App\Controllers\CatalogController())->handle($route, $base);
+            break;
         default:
             http_response_code(404);
             echo '404 - Không tìm thấy trang';
