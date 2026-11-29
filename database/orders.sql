@@ -1,9 +1,9 @@
--- Tạo và sử dụng cơ sở dữ liệu dự án (đổi tên DB nếu nhóm dùng tên khác)
-CREATE DATABASE IF NOT EXISTS wd201302_beestore
+-- Tạo và sử dụng cơ sở dữ liệu cấu hình chung của dự án
+CREATE DATABASE IF NOT EXISTS website_ban_quan_ao
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;
 
-USE wd201302_beestore;
+USE website_ban_quan_ao;
 
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
@@ -14,7 +14,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 CREATE TABLE IF NOT EXISTS orders (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     order_code VARCHAR(50) NOT NULL,
-    user_id BIGINT UNSIGNED NULL DEFAULT NULL,
+    user_id INT NULL DEFAULT NULL,
     customer_email VARCHAR(150) NOT NULL,
     customer_name VARCHAR(120) NOT NULL,
     customer_phone VARCHAR(25) NOT NULL,
@@ -40,7 +40,11 @@ CREATE TABLE IF NOT EXISTS orders (
     KEY idx_orders_customer_email (customer_email),
     KEY idx_orders_customer_phone (customer_phone),
     KEY idx_orders_status (status),
-    KEY idx_orders_created_at (created_at)
+    KEY idx_orders_created_at (created_at),
+    CONSTRAINT fk_orders_user
+        FOREIGN KEY (user_id) REFERENCES nguoi_dung (id_nguoi_dung)
+        ON DELETE SET NULL
+        ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
@@ -49,7 +53,7 @@ CREATE TABLE IF NOT EXISTS orders (
 CREATE TABLE IF NOT EXISTS order_details (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     order_id BIGINT UNSIGNED NOT NULL,
-    product_id BIGINT UNSIGNED NOT NULL,
+    product_id INT NOT NULL,
     product_sku VARCHAR(60) NULL DEFAULT NULL,
     product_name VARCHAR(255) NOT NULL,
     product_image VARCHAR(255) NULL DEFAULT NULL,
@@ -71,16 +75,5 @@ CREATE TABLE IF NOT EXISTS order_details (
         ON DELETE RESTRICT
         ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
--- Khóa ngoại tới bảng người dùng:
--- Kiểm tra tên bảng & khóa chính của bảng người dùng trong DB của nhóm
--- (ví dụ: users(id) hoặc nguoi_dung(id_nguoi_dung)), sau đó bỏ comment và chạy:
--- --------------------------------------------------------
--- ALTER TABLE orders
---   ADD CONSTRAINT fk_orders_user
---   FOREIGN KEY (user_id) REFERENCES users (id)
---   ON DELETE SET NULL
---   ON UPDATE CASCADE;
 
 SET FOREIGN_KEY_CHECKS = 1;
