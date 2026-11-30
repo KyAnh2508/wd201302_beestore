@@ -20,7 +20,8 @@ final class ProductEditor
         $committed = false;
         $db->beginTransaction();
         try {
-            $query = $db->prepare('SELECT * FROM san_pham WHERE id_san_pham = ? FOR UPDATE');
+            $lock = $db->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+            $query = $db->prepare('SELECT * FROM san_pham WHERE id_san_pham = ?' . $lock);
             $query->execute([$id]);
             $current = $query->fetch();
             $query->closeCursor();
