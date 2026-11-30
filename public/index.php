@@ -11,7 +11,7 @@ if (PHP_SAPI === 'cli-server') {
     }
 }
 
-require dirname(__DIR__) . '/bootstrap.php';
+require_once dirname(__DIR__) . '/bootstrap.php';
 
 // Explicit route map: user input is never used as a file path or class name.
 $route = $_GET['url'] ?? '/';
@@ -33,7 +33,7 @@ try {
         case '':
         case 'index.php':
         case 'home':
-            (new App\Controllers\HomeController())->index();
+            (new App\Controllers\HomeController())->index($base);
             break;
         case 'login':
         case 'register':
@@ -46,8 +46,16 @@ try {
         case 'admin/users':
             (new App\Controllers\AdminController())->handle($route, $base);
             break;
-        case 'products':
         case 'product':
+            (new App\Controllers\ProductDetailController())->show($base);
+            break;
+        case 'admin/products/edit':
+            (new App\Controllers\ProductEditController())->edit($base);
+            break;
+        case 'admin/categories/edit':
+            (new App\Controllers\CategoryEditController())->edit($base);
+            break;
+        case 'products':
             (new App\Controllers\CatalogController())->handle($route, $base);
             break;
         default:
