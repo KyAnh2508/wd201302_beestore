@@ -9,6 +9,9 @@ $image = static function (?string $path) use ($url): ?string {
         return null;
     }
     $path = ltrim($path, '/');
+    if (preg_match('~\Auploads/products/[a-f0-9]{32}\.(?:jpg|png|webp)\z~D', $path)) {
+        return $url($path);
+    }
     if (preg_match('~\A(?:assets/images/products/)?([a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp|avif))\z~i', $path, $match) !== 1) {
         return null;
     }
