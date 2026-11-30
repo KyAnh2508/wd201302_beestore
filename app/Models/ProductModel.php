@@ -10,19 +10,29 @@ use Throwable;
 
 final class ProductModel extends Model
 {
-    public function getAll(bool $onlyVisible = false): array
+    public function getAll(string $keyword = '', bool $visibleOnly = false): array
     {
         $sql = 'SELECT sp.*, dm.ten_danh_muc
                 FROM san_pham sp
-                LEFT JOIN danh_muc dm ON dm.id_danh_muc = sp.id_danh_muc';
+                INNER JOIN danh_muc dm ON dm.id_danh_muc = sp.id_danh_muc
+                WHERE 1 = 1';
+        $params = [];
 
-        if ($onlyVisible) {
-            $sql .= " WHERE sp.trang_thai = 'hien'";
+        if ($visibleOnly) {
+            $sql .= " AND sp.trang_thai = 'hien' AND dm.trang_thai = 'hien'";
+        }
+
+        if (trim($keyword) !== '') {
+            $pattern = '%' . strtr(trim($keyword), ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+            $sql .= " AND (sp.ten_san_pham LIKE :name ESCAPE '!' OR sp.ma_san_pham LIKE :sku ESCAPE '!')";
+            $params['name'] = $pattern;
+            $params['sku'] = $pattern;
         }
 
         $sql .= ' ORDER BY sp.id_san_pham DESC';
 
-        $stmt = $this->db()->query($sql);
+        $stmt = $this->db()->prepare($sql);
+        $stmt->execute($params);
         $rows = $stmt->fetchAll();
 
         return is_array($rows) ? $rows : [];
@@ -56,9 +66,10 @@ final class ProductModel extends Model
         $stmt = $this->db()->prepare(
             "SELECT sp.*, dm.ten_danh_muc
              FROM san_pham sp
-             LEFT JOIN danh_muc dm ON dm.id_danh_muc = sp.id_danh_muc
+             INNER JOIN danh_muc dm ON dm.id_danh_muc = sp.id_danh_muc
              WHERE sp.id_san_pham = :id
                AND sp.trang_thai = 'hien'
+               AND dm.trang_thai = 'hien'
              LIMIT 1"
         );
         $stmt->execute(['id' => $id]);
@@ -127,17 +138,33 @@ final class ProductModel extends Model
 
     public function create(array $data): int
     {
-        $sku = strtoupper(trim((string) ($data['ma_san_pham'] ?? $data['sku'] ?? '')));
-        $name = trim((string) ($data['ten_san_pham'] ?? $data['name'] ?? ''));
+        $rawSku = $data['ma_san_pham'] ?? $data['sku'] ?? '';
+        $rawName = $data['ten_san_pham'] ?? $data['name'] ?? '';
+        if (!is_string($rawSku) || !is_string($rawName)) {
+            throw new InvalidArgumentException('Mã và tên sản phẩm phải là văn bản.');
+        }
+        $sku = strtoupper(trim($rawSku));
+        $name = trim($rawName);
         $price = $data['gia_san_pham'] ?? $data['price'] ?? null;
         $categoryId = $data['id_danh_muc'] ?? $data['category_id'] ?? null;
-        $image = isset($data['hinh_anh']) && trim((string) $data['hinh_anh']) !== ''
-            ? trim((string) $data['hinh_anh'])
-            : null;
-        $description = trim((string) ($data['mo_ta'] ?? $data['description'] ?? ''));
-        $status = in_array(($data['trang_thai'] ?? 'hien'), ['hien', 'an'], true)
-            ? (string) $data['trang_thai']
-            : 'hien';
+        $rawImage = $data['hinh_anh'] ?? null;
+        if ($rawImage !== null && !is_string($rawImage)) {
+            throw new InvalidArgumentException('Đường dẫn ảnh sản phẩm không hợp lệ.');
+        }
+        $image = $rawImage !== null && trim($rawImage) !== '' ? trim($rawImage) : null;
+        $rawDescription = $data['mo_ta'] ?? $data['description'] ?? '';
+        if (!is_string($rawDescription)) {
+            throw new InvalidArgumentException('Mô tả sản phẩm không hợp lệ.');
+        }
+        $description = trim($rawDescription);
+        $requestedStatus = $data['trang_thai'] ?? 'hien';
+        if (!in_array($requestedStatus, ['hien', 'an'], true)) {
+            throw new InvalidArgumentException('Trạng thái sản phẩm không hợp lệ.');
+        }
+        $status = (string) $requestedStatus;
+        if ($image !== null && mb_strlen($image, 'UTF-8') > 255) {
+            throw new InvalidArgumentException('Đường dẫn ảnh sản phẩm không hợp lệ.');
+        }
 
         if ($sku === '' || !preg_match('/^[A-Za-z0-9_-]{2,50}$/', $sku)) {
             throw new InvalidArgumentException(
@@ -149,16 +176,21 @@ final class ProductModel extends Model
             throw new InvalidArgumentException("Mã sản phẩm '{$sku}' đã tồn tại, vui lòng nhập mã khác.");
         }
 
-        if ($name === '') {
-            throw new InvalidArgumentException('Vui lòng nhập tên sản phẩm.');
+        if (mb_strlen($name, 'UTF-8') < 2 || mb_strlen($name, 'UTF-8') > 200) {
+            throw new InvalidArgumentException('Tên sản phẩm phải có từ 2 đến 200 ký tự.');
         }
 
-        if (!is_numeric($price) || (float) $price <= 0) {
-            throw new InvalidArgumentException('Giá sản phẩm phải lớn hơn 0.');
+        if (!is_numeric($price) || !is_finite((float) $price) || (float) $price <= 0 || (float) $price > 9999999999.99) {
+            throw new InvalidArgumentException('Giá sản phẩm phải lớn hơn 0 và không vượt quá 9.999.999.999,99.');
         }
 
         if (filter_var($categoryId, FILTER_VALIDATE_INT) === false || (int) $categoryId <= 0) {
             throw new InvalidArgumentException('Danh mục sản phẩm không hợp lệ.');
+        }
+        $categoryStmt = $this->db()->prepare('SELECT COUNT(*) FROM danh_muc WHERE id_danh_muc = :id');
+        $categoryStmt->execute(['id' => (int) $categoryId]);
+        if ((int) $categoryStmt->fetchColumn() === 0) {
+            throw new InvalidArgumentException('Danh mục sản phẩm không tồn tại.');
         }
 
         try {

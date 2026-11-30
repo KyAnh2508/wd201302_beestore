@@ -14,13 +14,13 @@ $oldStatus = (string) ($old['trang_thai'] ?? 'hien');
         <input type="hidden" name="csrf" value="<?= $escape($csrf) ?>">
 
         <label>Mã sản phẩm</label>
-        <input type="text" name="ma_san_pham" value="<?= $escape((string) ($old['ma_san_pham'] ?? '')) ?>" required>
+        <input type="text" name="ma_san_pham" maxlength="50" value="<?= $escape((string) ($old['ma_san_pham'] ?? '')) ?>" required>
 
         <label>Tên sản phẩm</label>
-        <input type="text" name="ten_san_pham" value="<?= $escape((string) ($old['ten_san_pham'] ?? '')) ?>" required>
+        <input type="text" name="ten_san_pham" maxlength="200" value="<?= $escape((string) ($old['ten_san_pham'] ?? '')) ?>" required>
 
         <label>Giá sản phẩm</label>
-        <input type="number" name="gia_san_pham" step="0.01" min="1" value="<?= $escape((string) ($old['gia_san_pham'] ?? '')) ?>" required>
+        <input type="number" name="gia_san_pham" step="0.01" min="0.01" max="9999999999.99" value="<?= $escape((string) ($old['gia_san_pham'] ?? '')) ?>" required>
 
         <label>Danh mục</label>
         <select name="id_danh_muc" required>
