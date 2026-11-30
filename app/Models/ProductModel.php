@@ -10,9 +10,19 @@ use Throwable;
 
 final class ProductModel extends Model
 {
-    public function getAll(): array
+    public function getAll(bool $onlyVisible = false): array
     {
-        $stmt = $this->db()->query('SELECT * FROM san_pham ORDER BY id_san_pham DESC');
+        $sql = 'SELECT sp.*, dm.ten_danh_muc
+                FROM san_pham sp
+                LEFT JOIN danh_muc dm ON dm.id_danh_muc = sp.id_danh_muc';
+
+        if ($onlyVisible) {
+            $sql .= " WHERE sp.trang_thai = 'hien'";
+        }
+
+        $sql .= ' ORDER BY sp.id_san_pham DESC';
+
+        $stmt = $this->db()->query($sql);
         $rows = $stmt->fetchAll();
 
         return is_array($rows) ? $rows : [];
@@ -24,7 +34,13 @@ final class ProductModel extends Model
             return null;
         }
 
-        $stmt = $this->db()->prepare('SELECT * FROM san_pham WHERE id_san_pham = :id LIMIT 1');
+        $stmt = $this->db()->prepare(
+            'SELECT sp.*, dm.ten_danh_muc
+             FROM san_pham sp
+             LEFT JOIN danh_muc dm ON dm.id_danh_muc = sp.id_danh_muc
+             WHERE sp.id_san_pham = :id
+             LIMIT 1'
+        );
         $stmt->execute(['id' => $id]);
         $row = $stmt->fetch();
 
@@ -33,7 +49,22 @@ final class ProductModel extends Model
 
     public function findVisibleById(int $id): ?array
     {
-        return $this->findById($id);
+        if ($id <= 0) {
+            return null;
+        }
+
+        $stmt = $this->db()->prepare(
+            "SELECT sp.*, dm.ten_danh_muc
+             FROM san_pham sp
+             LEFT JOIN danh_muc dm ON dm.id_danh_muc = sp.id_danh_muc
+             WHERE sp.id_san_pham = :id
+               AND sp.trang_thai = 'hien'
+             LIMIT 1"
+        );
+        $stmt->execute(['id' => $id]);
+        $row = $stmt->fetch();
+
+        return is_array($row) ? $row : null;
     }
 
     public function isSkuExists(string $sku, ?int $excludeProductId = null): bool
@@ -104,6 +135,9 @@ final class ProductModel extends Model
             ? trim((string) $data['hinh_anh'])
             : null;
         $description = trim((string) ($data['mo_ta'] ?? $data['description'] ?? ''));
+        $status = in_array(($data['trang_thai'] ?? 'hien'), ['hien', 'an'], true)
+            ? (string) $data['trang_thai']
+            : 'hien';
 
         if ($sku === '' || !preg_match('/^[A-Za-z0-9_-]{2,50}$/', $sku)) {
             throw new InvalidArgumentException(
@@ -130,9 +164,9 @@ final class ProductModel extends Model
         try {
             $stmt = $this->db()->prepare(
                 'INSERT INTO san_pham (
-                    ma_san_pham, ten_san_pham, gia_san_pham, id_danh_muc, hinh_anh, mo_ta
+                    ma_san_pham, ten_san_pham, gia_san_pham, id_danh_muc, hinh_anh, mo_ta, trang_thai
                 ) VALUES (
-                    :ma_san_pham, :ten_san_pham, :gia_san_pham, :id_danh_muc, :hinh_anh, :mo_ta
+                    :ma_san_pham, :ten_san_pham, :gia_san_pham, :id_danh_muc, :hinh_anh, :mo_ta, :trang_thai
                 )'
             );
 
@@ -143,6 +177,7 @@ final class ProductModel extends Model
                 'id_danh_muc'  => (int) $categoryId,
                 'hinh_anh'     => $image,
                 'mo_ta'        => $description,
+                'trang_thai'   => $status,
             ]);
 
             return (int) $this->db()->lastInsertId();
@@ -188,6 +223,11 @@ final class ProductModel extends Model
             'id_danh_muc'  => (int) $categoryId,
             'mo_ta'        => $description,
         ];
+
+        if (array_key_exists('trang_thai', $data) && in_array($data['trang_thai'], ['hien', 'an'], true)) {
+            $sql .= ', trang_thai = :trang_thai';
+            $params['trang_thai'] = (string) $data['trang_thai'];
+        }
 
         if (array_key_exists('ma_san_pham', $data) && trim((string) $data['ma_san_pham']) !== '') {
             $sku = strtoupper(trim((string) $data['ma_san_pham']));

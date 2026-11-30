@@ -7,9 +7,10 @@
 $old = $_SESSION['old_product_input'] ?? [];
 unset($_SESSION['old_product_input']);
 $csrf = \App\Core\Session::token();
+$oldStatus = (string) ($old['trang_thai'] ?? 'hien');
 ?>
 <div class="panel">
-    <form action="index.php?route=admin/products/store" method="POST" enctype="multipart/form-data">
+    <form action="<?= $escape($url('admin/products/store')) ?>" method="POST" enctype="multipart/form-data">
         <input type="hidden" name="csrf" value="<?= $escape($csrf) ?>">
 
         <label>Mã sản phẩm</label>
@@ -23,12 +24,19 @@ $csrf = \App\Core\Session::token();
 
         <label>Danh mục</label>
         <select name="id_danh_muc" required>
+            <option value="">-- Chọn danh mục --</option>
             <?php foreach ($categories ?? [] as $cat): ?>
                 <?php $catId = (int) ($cat['id_danh_muc'] ?? $cat['id'] ?? 0); ?>
                 <option value="<?= $catId ?>" <?= ((string) ($old['id_danh_muc'] ?? '') === (string) $catId) ? 'selected' : '' ?>>
                     <?= $escape((string) ($cat['ten_danh_muc'] ?? $cat['name'] ?? '')) ?>
                 </option>
             <?php endforeach; ?>
+        </select>
+
+        <label>Trạng thái</label>
+        <select name="trang_thai">
+            <option value="hien" <?= $oldStatus === 'hien' ? 'selected' : '' ?>>Hiển thị</option>
+            <option value="an" <?= $oldStatus === 'an' ? 'selected' : '' ?>>Đã ẩn</option>
         </select>
 
         <label>Hình ảnh</label>
@@ -61,7 +69,7 @@ $csrf = \App\Core\Session::token();
                 <td><?= $escape($price($item['gia_san_pham'] ?? 0)) ?></td>
                 <td><?= (($item['trang_thai'] ?? '') === 'hien') ? 'Hiển thị' : 'Đã ẩn' ?></td>
                 <td>
-                    <form action="index.php?route=admin/products/delete" method="POST" onsubmit="return confirm('Xóa sản phẩm này?');" style="display:inline;">
+                    <form action="<?= $escape($url('admin/products/delete')) ?>" method="POST" onsubmit="return confirm('Xóa sản phẩm này?');" style="display:inline;">
                         <input type="hidden" name="csrf" value="<?= $escape($csrf) ?>">
                         <input type="hidden" name="id_san_pham" value="<?= (int) ($item['id_san_pham'] ?? $item['id'] ?? 0) ?>">
                         <button type="submit">Xóa</button>

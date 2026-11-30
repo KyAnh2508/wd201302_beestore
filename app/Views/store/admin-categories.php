@@ -7,12 +7,12 @@
         <tbody>
         <?php foreach ($categories as $category): ?>
             <tr>
-                <td><?= $escape((string) $category['id_danh_muc']) ?></td>
-                <td><?= $escape($category['ten_danh_muc']) ?></td>
-                <td><?= $escape($category['trang_thai'] === 'hien' ? 'Hiển thị' : 'Đã ẩn') ?></td>
+                <td><?= $escape((string) ($category['id_danh_muc'] ?? 0)) ?></td>
+                <td><?= $escape((string) ($category['ten_danh_muc'] ?? '')) ?></td>
+                <td><?= $escape((($category['trang_thai'] ?? '') === 'hien') ? 'Hiển thị' : 'Đã ẩn') ?></td>
                 <td>
                     <button class="btn light" type="button" disabled aria-describedby="category-edit-status">Sửa</button>
-                    <form action="index.php?route=admin/categories/delete" method="POST" onsubmit="return confirm('Xóa danh mục này?');" style="display:inline;">
+                    <form action="<?= $escape($url('admin/categories/delete')) ?>" method="POST" onsubmit="return confirm('Xóa danh mục này?');" style="display:inline;">
                         <input type="hidden" name="csrf" value="<?= $escape(\App\Core\Session::token()) ?>">
                         <input type="hidden" name="id_danh_muc" value="<?= (int) ($category['id_danh_muc'] ?? 0) ?>">
                         <button type="submit">Xóa</button>
