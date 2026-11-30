@@ -1,0 +1,21 @@
+.ng-hero { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 32px; }
+.ng-hero h1 { font-size: clamp(36px, 5vw, 72px); line-height: 1.08; }
+.ng-hero img { width: 100%; height: auto; border-radius: 18px; }
+.ng-hero .btn { margin-top: 18px; }
+.ng-categories, .ng-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-block: 24px; }
+.ng-categories .chip { display: inline-flex; align-items: center; gap: 12px; }
+.ng-card { min-width: 0; background: var(--paper); border: 1px solid var(--line); }
+.ng-card .product-meta { padding: 16px; }
+.ng-card h3 { overflow-wrap: anywhere; }
+.ng-photo { display: grid; place-items: center; aspect-ratio: 1; overflow: hidden; background: #eeeee7; color: var(--muted); }
+.ng-photo img { width: 100%; height: 100%; object-fit: cover; }
+.ng-detail { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(24px, 5vw, 64px); }
+.ng-detail h1 { font-size: clamp(28px, 4vw, 48px); overflow-wrap: anywhere; }
+.ng-detail-price { font-size: 28px; font-weight: 700; margin-block: 20px; }
+.ng-description { white-space: pre-line; overflow-wrap: anywhere; }
+.ng-form { max-width: 820px; margin-inline: auto; }
+.ng-form .field { margin-bottom: 18px; }
+.ng-form select, .ng-form textarea { width: 100%; padding: 12px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font: inherit; }
+.ng-preview { display: block; max-width: 220px; max-height: 220px; object-fit: contain; margin-block: 18px; }
+.breadcrumb { margin-bottom: 24px; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .ng-hero, .ng-detail { grid-template-columns: 1fr; } .ng-form .form-grid { grid-template-columns: 1fr; } }
