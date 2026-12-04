@@ -1,7 +1,17 @@
 <?php
 declare(strict_types=1);
 
-require dirname(__DIR__) . '/bootstrap.php';
+// Let PHP's development server serve existing public assets directly.
+if (PHP_SAPI === 'cli-server') {
+    $assetPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+    $assetFile = is_string($assetPath) ? realpath(__DIR__ . rawurldecode($assetPath)) : false;
+    if ($assetFile !== false && str_starts_with($assetFile, __DIR__ . DIRECTORY_SEPARATOR)
+        && is_file($assetFile) && strtolower(pathinfo($assetFile, PATHINFO_EXTENSION)) !== 'php') {
+        return false;
+    }
+}
+
+require_once dirname(__DIR__) . '/bootstrap.php';
 
 // Explicit route map: user input is never used as a file path or class name.
 $route = $_GET['url'] ?? '/';
@@ -23,7 +33,30 @@ try {
         case '':
         case 'index.php':
         case 'home':
-            (new App\Controllers\HomeController())->index();
+            (new App\Controllers\HomeController())->index($base);
+            break;
+        case 'login':
+        case 'register':
+        case 'logout':
+        case 'account':
+            (new App\Controllers\AuthController())->handle($route, $base);
+            break;
+        case 'admin':
+        case 'admin/categories':
+        case 'admin/users':
+            (new App\Controllers\AdminController())->handle($route, $base);
+            break;
+        case 'product':
+            (new App\Controllers\ProductDetailController())->show($base);
+            break;
+        case 'admin/products/edit':
+            (new App\Controllers\ProductEditController())->edit($base);
+            break;
+        case 'admin/categories/edit':
+            (new App\Controllers\CategoryEditController())->edit($base);
+            break;
+        case 'products':
+            (new App\Controllers\CatalogController())->handle($route, $base);
             break;
         default:
             http_response_code(404);
